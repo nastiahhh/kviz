@@ -106,11 +106,17 @@ function parse(txt){var out=[];txt.split(/\n\s*\n/).forEach(function(b){var l=b.
 function qtext(qs){return qs.map(function(q){return q.t+"\n"+q.o.map(function(o,i){return(i===q.c?"*":"")+o}).join("\n")+(q.f?"\n!"+q.f:"")}).join("\n\n")}
 
 /* ===== связь через ntfy.sh: обычный HTTPS, работает и в сетях, где WebRTC блокируется ===== */
-var NT="https://ntfy.sh/",UP,DN,sq=0,linkOk=false;
-function pub(topic,obj){var body=JSON.stringify(obj);(function go(n){fetch(NT+topic,{method:"POST",body:body}).then(function(r){if(r.status===429&&n<6)setTimeout(function(){go(n+1)},2500*(n+1))}).catch(function(){if(n<6)setTimeout(function(){go(n+1)},2000)})})(0)}
-function sub(topic,fn,st){var es=new EventSource(NT+topic+"/sse");
- es.onmessage=function(e){try{var m=JSON.parse(e.data);if(m.event==="message")fn(JSON.parse(m.message))}catch(x){}};
- es.onopen=function(){linkOk=true;st&&st(true)};es.onerror=function(){linkOk=false;st&&st(false)};return es}
+var NT="https://ntfy.sh/",UP,DN,sq=0,linkOk=false,D={sse:false,rx:0,tx:0,ps:""};
+function dbg(){return "SSE: "+(D.sse?"да":"нет")+" · получено: "+D.rx+" · отправлено: "+D.tx+" · ответ сервера: "+(D.ps||"—")}
+function pub(topic,obj){var body=JSON.stringify(obj);D.tx++;(function go(n){fetch(NT+topic,{method:"POST",body:body}).then(function(r){D.ps=r.status;if(r.status===429&&n<6)setTimeout(function(){go(n+1)},2500*(n+1))}).catch(function(e){D.ps="нет сети";if(n<6)setTimeout(function(){go(n+1)},2000)})})(0)}
+function sub(topic,fn,st){var es=new EventSource(NT+topic+"/sse"),seen={};
+ function got(m){if(seen[m.id])return;seen[m.id]=1;D.rx++;try{fn(JSON.parse(m.message))}catch(x){}}
+ es.onmessage=function(e){try{var m=JSON.parse(e.data);if(m.event==="message")got(m)}catch(x){}};
+ es.onopen=function(){D.sse=true;linkOk=true;st&&st(true)};es.onerror=function(){linkOk=false;st&&st(false)};
+ /* запасной вариант: если поток не открылся, опрашиваем сервер раз в 3 секунды */
+ setTimeout(function(){if(D.sse)return;var last="10s";setInterval(function(){fetch(NT+topic+"/json?poll=1&since="+last).then(function(r){return r.text()}).then(function(t){
+  t.split("\n").forEach(function(l){if(!l)return;try{var m=JSON.parse(l);if(m.event==="message"){last=m.id;got(m)}}catch(x){}})}).catch(function(){})},3000)},4500);
+ return es}
 
 /* ===== вход ===== */
 if(HOST)hostInit();else if(ROOM)playerInit();else landing();
@@ -126,7 +132,7 @@ var players={},qs,T,qi=-1,phase="lobby",qStart=0,tm=null,code,primary=null,chipB
 function hostInit(){
  try{qs=parse(ls("nyqQ")||DEF)}catch(e){qs=parse(DEF)}T=+ls("nyqT")||20;
  code=String(Math.floor(1000+Math.random()*9000));UP="nyq26-"+code+"u";DN="nyq26-"+code+"d";
- sub(UP,onMsg,function(ok){if(linkEl)linkEl.textContent=ok?"● связь есть":"○ нет связи с сервером, жду…"});
+ sub(UP,onMsg);setInterval(function(){if(linkEl)linkEl.textContent=dbg()},1500);
  lobby();
 }
 function list(){return Object.keys(players).map(function(k){return players[k]})}
@@ -156,7 +162,7 @@ function upd(){
 function lobby(){
  phase="lobby";qi=-1;clearInterval(tm);var url=BASE+"?r="+code,qr=h("div","qr");
  try{var q=qrcode(0,"M");q.addData(url);q.make();qr.innerHTML=q.createSvgTag(6,0)}catch(e){qr=h("div")}
- chipBox=h("div","chips");cnt=null;linkEl=h("p","mut",linkOk?"● связь есть":"○ подключаюсь к серверу…");
+ chipBox=h("div","chips");cnt=null;linkEl=h("p","mut",dbg());
  mount(h("div","ico","🎄"),h("h1","pop","Новогодний квиз"),h("p","mut","Наведите камеру на QR-код или откройте ссылку и введите код"),
   qr,h("div","code",code),h("p","mut",BASE),chipBox,linkEl,
   primary=btn("Начать игру","",function(){qi=0;askQ()}),btn("✏️ Вопросы","sec",editor),btn("Музыка","sec",function(){music(mb)}));
@@ -215,8 +221,8 @@ function start(){
  var tries=0;fto=setInterval(function(){if(joined){clearInterval(fto);return}tries++;
   if(tries<3)return join();
   clearInterval(fto);
-  fetch(NT+"v1/health").then(function(){fail("Сервер связи доступен, но ведущий не отвечает. Проверьте код "+ROOM+" и что экран ведущего открыт.")},
-   function(){fail("Телефон не достучался до сервера связи ntfy.sh. Попробуйте другую сеть (например, мобильный интернет) и повторите.")})},4000);
+  fetch(NT+"v1/health").then(function(){fail("Сервер связи доступен, но ведущий не отвечает. Проверьте код "+ROOM+" и что экран ведущего открыт. ["+dbg()+"]")},
+   function(){fail("Телефон не достучался до сервера связи ntfy.sh. Попробуйте другую сеть и повторите. ["+dbg()+"]")})},4000);
 }
 function onSnap(m){
  if(m.t!=="s"||m.sq<=lastSq)return;lastSq=m.sq;var p=m.pl&&m.pl[pid];if(!p)return;
