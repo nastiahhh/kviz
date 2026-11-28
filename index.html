@@ -63,12 +63,14 @@ textarea{min-height:50vh;font-size:15px;text-align:left}
 <body>
 <div id="deco"></div>
 <main id="root"></main>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" onerror="altPeer()"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 /* ===== Вопросы по умолчанию. Формат: вопрос; варианты; * верный; ! комментарий. Пустая строка между вопросами ===== */
 var DEF="Какой салат считается главным на российском новогоднем столе?\nЦезарь\n*Оливье\nГреческий\nНисуаз\n!Его придумал повар Люсьен Оливье, но рябчиков в современном рецепте уже не найти.\n\nСколько раз бьют куранты в новогоднюю ночь?\n10\n*12\n24\n100\n!По одному удару на каждый месяц. Желание надо успеть загадать до последнего.\n\nЧто в Испании едят под бой курантов?\n*12 виноградин\n12 мандаринов\n12 пончиков\n12 оливок\n!По виноградине на удар. Успеть непросто, поэтому испанцы тренируются заранее.\n\nСколько раз бьёт колокол в японских храмах в новогоднюю ночь?\n12\n50\n*108\n365\n!По буддийской традиции каждый удар «стирает» один грех.\n\nЧто в Италии по традиции выбрасывают из окон в новогоднюю ночь?\nЁлки\n*Старые вещи\nКонфетти\nПустые бутылки\n!Так освобождают место для нового. Но лучше не повторять дома.\n\nГде находится резиденция российского Деда Мороза?\nМурманск\n*Великий Устюг\nСалехард\nАрхангельск\n!У него там есть вотчина, почта и очередь из писем со всей страны.\n\nКем приходится Снегурочка Деду Морозу?\nДочь\n*Внучка\nПлемянница\nПомощница\n!В старых сказках она была дочерью, но в новогодней традиции прижилась внучка.\n\nКакой фильм россияне традиционно смотрят 31 декабря?\n«Один дома»\n*«Ирония судьбы»\n«Гарри Поттер»\n«Холодное сердце»\n!Его показывают по телевизору с 1976 года, и многие знают реплики наизусть.\n\nКакая из этих стран встречает Новый год раньше всех?\nЯпония\nАвстралия\n*Кирибати\nСША\n!На островах Кирибати Новый год наступает первым.\n\nКогда в России начали праздновать Новый год 1 января?\n*С 1700 года\nС 1812 года\nС 1917 года\nС 1991 года\n!Так решил Пётр I. До него год начинали 1 сентября.";
 
+var ICE={iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:openrelay.metered.ca:80"},{urls:["turn:openrelay.metered.ca:80","turn:openrelay.metered.ca:443","turn:openrelay.metered.ca:443?transport=tcp"],username:"openrelayproject",credential:"openrelayproject"}]};
+function altPeer(){var s=document.createElement("script");s.src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";document.head.appendChild(s)}
 var COL=["#e63950","#1f9a62","#d49a12","#3b7de0"],L=["A","B","C","D"],EMO=["🎅","🤶","🦌","⛄","🎄","🧝","🐻‍❄️","🎁","🔔","⭐","🍊","🥂"];
 var root=document.getElementById("root"),deco=document.getElementById("deco");
 var P=new URLSearchParams(location.search),ROOM=P.get("r"),HOST=P.has("host");
@@ -120,7 +122,7 @@ var peer,players={},qs,T,qi=-1,phase="lobby",qStart=0,tm=null,code,primary=null,
 function hostInit(){
  try{qs=parse(ls("nyqQ")||DEF)}catch(e){qs=parse(DEF)}T=+ls("nyqT")||20;
  code=String(Math.floor(1000+Math.random()*9000));
- peer=new Peer("nyq-"+code);
+ peer=new Peer("nyq-"+code,{config:ICE});
  peer.on("open",lobby);
  peer.on("error",function(e){if(e.type==="unavailable-id")return hostInit();
   mount(h("h1","","Нет связи"),h("p","mut","Не удалось подключиться к серверу сигналов ("+e.type+"). Проверьте интернет и обновите страницу."))});
@@ -196,21 +198,35 @@ var mb=h("button","mus","🔇");mb.onclick=function(){music(mb)};if(HOST)deco.ap
 if(HOST)document.addEventListener("keydown",function(e){if((e.key===" "||e.key==="Enter"||e.key==="ArrowRight")&&primary&&e.target.tagName!=="TEXTAREA"&&e.target.tagName!=="INPUT"&&!primary.disabled){e.preventDefault();primary.click()}});
 
 /* ================= ИГРОК ================= */
-var pid,pname,conn,pp,S0=null,ptm=null;
+var pid,pname,conn,pp,S0=null,ptm=null,joined=false;
 function playerInit(){
  pid=ls("nyqId")||(ls("nyqId",Math.random().toString(36).slice(2)),ls("nyqId"));
  var inp=h("input");inp.placeholder="Ваше имя";inp.maxLength=20;inp.value=ls("nyqName")||"";
  mount(h("div","ico","🎄"),h("h1","pop","Новогодний квиз"),h("p","mut","Комната "+ROOM),inp,btn("Играть","",function(){
-  pname=inp.value.trim()||"Игрок";ls("nyqName",pname);mount(h("p","mut","Подключаемся…"));
-  try{navigator.wakeLock.request("screen")}catch(e){}
-  pp=new Peer();pp.on("open",connect);
-  pp.on("error",function(e){if(e.type==="peer-unavailable"){mount(h("h1","","Комната не найдена"),h("p","mut","Проверьте код на экране ведущего."),btn("Назад","sec",function(){location.search=""}))}else setTimeout(connect,2500)})}));
+  pname=inp.value.trim()||"Игрок";ls("nyqName",pname);try{navigator.wakeLock.request("screen")}catch(e){}start()}));
+}
+function status(t){mount(h("div","ico","❄️"),h("p","mut",t))}
+function fail(t){clearTimeout(fto);try{pp.destroy()}catch(e){}joined=false;
+ mount(h("h1","","Не получилось"),h("p","mut",t),btn("Повторить","",start),btn("Сменить код","sec",function(){location.search=""}))}
+var fto=null;
+function start(){
+ if(typeof Peer==="undefined")return fail("Не загрузилась библиотека связи PeerJS. Проверьте интернет и обновите страницу.");
+ status("Связь с сервером…");
+ try{pp=new Peer(undefined,{config:ICE})}catch(e){return fail("Ошибка: "+e)}
+ fto=setTimeout(function(){fail("Сервер PeerJS не ответил за 12 секунд. Попробуйте другую сеть или повторите.")},12000);
+ pp.on("open",function(){clearTimeout(fto);connect()});
+ pp.on("error",function(e){if(e.type==="peer-unavailable")fail("Комната "+ROOM+" не найдена. Проверьте код и что экран ведущего открыт.");
+  else if(!joined)fail("Ошибка связи: "+e.type)});
 }
 function connect(){
+ status("Ищем экран ведущего…");
  conn=pp.connect("nyq-"+ROOM,{reliable:true});
+ clearTimeout(fto);fto=setTimeout(function(){if(!joined)fail("Телефон не смог соединиться с экраном ведущего. Подключитесь к той же Wi-Fi сети, что и ведущий, и повторите.")},15000);
  conn.on("open",function(){conn.send({t:"join",id:pid,name:pname})});
- conn.on("data",function(d){if(d.t==="s"){S0=d;show(d)}});
- conn.on("close",function(){banner("Связь потеряна, переподключаемся…");setTimeout(connect,2000)});
+ conn.on("data",function(d){if(d.t==="s"){joined=true;clearTimeout(fto);S0=d;show(d)}});
+ conn.on("error",function(e){if(!joined)fail("Ошибка соединения: "+(e.type||e))});
+ conn.on("close",function(){if(!joined)return;banner("Связь потеряна, переподключаемся…");
+  setTimeout(function(){if(pp.destroyed||pp.disconnected){joined=false;start()}else connect()},2000)});
 }
 function banner(t){root.insertBefore(h("p","mut",t),root.firstChild)}
 function show(s){
